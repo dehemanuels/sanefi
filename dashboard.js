@@ -1377,7 +1377,10 @@ function renderUnitsTab() {
             ${u.tenantName ? `<div class="card-sub">Tenant: ${escapeHTML(u.tenantName)}${u.tenantPhone ? " &middot; " + escapeHTML(u.tenantPhone) : ""}${u.tenantPhoneAlt ? " (also " + escapeHTML(u.tenantPhoneAlt) + ")" : ""}</div>` : ""}
             <div class="card-sub">Water Meter: ${u.waterMeterNumber || "—"} &middot; Power Meter: ${u.powerMeterNumber || "—"}</div>
           </div>
-          <span class="pill ${vacant ? "pill-rejected" : "pill-verified"}" data-toggle-occupancy="${doc.id}" style="cursor:pointer;">${vacant ? "Vacant" : "Occupied"}</span>
+          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
+            <span class="pill ${vacant ? "pill-rejected" : "pill-verified"}" data-toggle-occupancy="${doc.id}" style="cursor:pointer;">${vacant ? "Vacant" : "Occupied"}</span>
+            <button type="button" class="btn btn-outline" data-edit-unit="${doc.id}" style="width:auto; padding:6px 14px;">Edit</button>
+          </div>
         </div>
       </div>`;
   }).join("") || `<p class="empty-state">No units added yet.</p>`;
@@ -1405,6 +1408,10 @@ function renderUnitsTab() {
     ${cards}`;
 
   wireCollapsePanel("unit-form-panel", { collapsedLabel: "+ Add Unit", expandedLabel: "Add Unit" });
+
+  contentBox.querySelectorAll("[data-edit-unit]").forEach((btn) => {
+    btn.addEventListener("click", () => openEditUnitModal(btn.dataset.editUnit));
+  });
 
   contentBox.querySelectorAll("[data-toggle-occupancy]").forEach((pill) => {
     pill.addEventListener("click", async () => {
@@ -1437,6 +1444,106 @@ function renderUnitsTab() {
       renderActiveTab();
     } catch (err) {
       alert("Couldn't add unit: " + err.message);
+    }
+  });
+}
+
+// ---------------------------------------------------------------------
+// EDIT UNIT (modal, so a live refresh of the list can't wipe the form)
+// ---------------------------------------------------------------------
+function openEditUnitModal(unitId) {
+  const doc = unitsCache.find((d) => d.id === unitId);
+  if (!doc) return;
+  const u = doc.data();
+  const registered = !!u.claimedBy; // a tenant with an account is linked to this unit
+  const v = (x) => escapeHTML(x === null || x === undefined ? "" : String(x));
+
+  const overlay = document.createElement("div");
+  overlay.style.cssText = "position:fixed; inset:0; z-index:9000; background:rgba(0,0,0,.45); display:flex; align-items:flex-start; justify-content:center; overflow-y:auto; padding:24px 12px;";
+  overlay.innerHTML = `
+    <div class="card" style="width:100%; max-width:480px; margin:auto;">
+      <div class="card-title" style="margin-bottom:4px;">Edit Unit ${v(u.houseNumber)}</div>
+      <div class="card-sub" style="margin-bottom:14px;">${escapeHTML(landlordName(u.landlordId))}</div>
+      <form id="edit-unit-form">
+        <div class="field"><label>House / Unit Number</label><input type="text" name="houseNumber" value="${v(u.houseNumber)}" required></div>
+        <div class="field"><label>Property Name</label><input type="text" name="propertyName" value="${v(u.propertyName)}"></div>
+        <div class="field"><label>Unit Type</label><input type="text" name="unitType" value="${v(u.unitType)}" placeholder="e.g. 2BR, Bedsitter"></div>
+        <div class="field"><label>Monthly Rent (KSh)</label><input type="number" name="rentAmount" min="0" value="${v(u.rentAmount)}"></div>
+        <div class="field"><label>Water Meter Number</label><input type="text" name="waterMeterNumber" value="${v(u.waterMeterNumber)}"></div>
+        <div class="field"><label>Power Meter Number</label><input type="text" name="powerMeterNumber" value="${v(u.powerMeterNumber)}"></div>
+        <div class="field"><label>Status</label>
+          <select name="occupancy">
+            <option value="occupied" ${u.occupancy === "vacant" ? "" : "selected"}>Occupied</option>
+            <option value="vacant" ${u.occupancy === "vacant" ? "selected" : ""}>Vacant</option>
+          </select>
+        </div>
+        ${registered
+          ? `<div class="card-sub" style="margin:4px 0 14px;">This unit is linked to a registered tenant, so their name and phone are managed from the Tenants tab.</div>`
+          : `<div class="field"><label>Tenant Name</label><input type="text" name="tenantName" value="${v(u.tenantName)}"></div>
+             <div class="field"><label>Tenant Phone</label><input type="text" name="tenantPhone" value="${v(u.tenantPhone)}"></div>
+             <div class="field"><label>Other Phone Numbers</label><input type="text" name="tenantPhoneAlt" value="${v(u.tenantPhoneAlt)}" placeholder="separate with commas"></div>`}
+        <p class="alert alert-error" id="edit-unit-error" style="display:none;"></p>
+        <div style="display:flex; gap:10px; margin-top:6px;">
+          <button type="submit" class="btn btn-primary" id="edit-unit-save" style="flex:1;">Save Changes</button>
+          <button type="button" class="btn btn-outline" id="edit-unit-cancel" style="flex:1;">Cancel</button>
+        </div>
+      </form>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+  overlay.querySelector("#edit-unit-cancel").addEventListener("click", close);
+
+  overlay.querySelector("#edit-unit-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const data = new FormData(e.target);
+    const errBox = overlay.querySelector("#edit-unit-error");
+    const saveBtn = overlay.querySelector("#edit-unit-save");
+    errBox.style.display = "none";
+
+    const houseNumber = (data.get("houseNumber") || "").trim();
+    if (!houseNumber) {
+      errBox.textContent = "Unit number can't be empty.";
+      errBox.style.display = "block";
+      return;
+    }
+    // Same landlord can't have two units with the same number
+    const clash = unitsCache.some((d) =>
+      d.id !== unitId &&
+      d.data().landlordId === u.landlordId &&
+      (d.data().houseNumber || "").replace(/\s+/g, "").toUpperCase() === houseNumber.replace(/\s+/g, "").toUpperCase());
+    if (clash) {
+      errBox.textContent = `Another unit under ${landlordName(u.landlordId)} is already numbered ${houseNumber}.`;
+      errBox.style.display = "block";
+      return;
+    }
+
+    const patch = {
+      houseNumber,
+      propertyName: (data.get("propertyName") || "").trim(),
+      unitType: (data.get("unitType") || "").trim(),
+      rentAmount: Number(data.get("rentAmount")) || 0,
+      waterMeterNumber: (data.get("waterMeterNumber") || "").trim(),
+      powerMeterNumber: (data.get("powerMeterNumber") || "").trim(),
+      occupancy: data.get("occupancy")
+    };
+    if (!registered) {
+      patch.tenantName = (data.get("tenantName") || "").trim() || null;
+      patch.tenantPhone = (data.get("tenantPhone") || "").trim() || null;
+      patch.tenantPhoneAlt = (data.get("tenantPhoneAlt") || "").trim() || null;
+    }
+
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Saving...";
+    try {
+      await db.collection("units").doc(unitId).update(patch);
+      close();
+    } catch (err) {
+      errBox.textContent = "Couldn't save: " + err.message;
+      errBox.style.display = "block";
+      saveBtn.disabled = false;
+      saveBtn.textContent = "Save Changes";
     }
   });
 }
