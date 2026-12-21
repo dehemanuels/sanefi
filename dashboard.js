@@ -1697,7 +1697,58 @@ async function renderSettingsTab() {
         <button type="submit" class="btn btn-primary">Save Settings</button>
         <p class="alert alert-success" id="settings-success" style="display:none;">Saved.</p>
       </form>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Change Password</div>
+      <div class="card-sub" style="margin-bottom:14px;">Signed in as ${escapeHTML((auth.currentUser && auth.currentUser.email) || "")}. Choose a password you'll remember (at least 8 characters).</div>
+      <form id="password-form" autocomplete="off">
+        <div class="field"><label>Current Password</label><input type="password" name="current" autocomplete="current-password" required></div>
+        <div class="field"><label>New Password</label><input type="password" name="next" minlength="8" autocomplete="new-password" required></div>
+        <div class="field"><label>Confirm New Password</label><input type="password" name="confirm" minlength="8" autocomplete="new-password" required></div>
+        <button type="submit" class="btn btn-primary" id="password-btn">Change Password</button>
+        <p class="alert alert-success" id="password-success" style="display:none;">Password changed.</p>
+        <p class="alert alert-error" id="password-error" style="display:none;"></p>
+      </form>
     </div>`;
+
+  document.getElementById("password-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const data = new FormData(form);
+    const okBox = document.getElementById("password-success");
+    const errBox = document.getElementById("password-error");
+    const btn = document.getElementById("password-btn");
+    okBox.style.display = "none";
+    errBox.style.display = "none";
+    const showErr = (msg) => { errBox.textContent = msg; errBox.style.display = "block"; };
+
+    if (data.get("next") !== data.get("confirm")) return showErr("The new passwords don't match.");
+    if (data.get("next") === data.get("current")) return showErr("The new password must be different from the current one.");
+
+    btn.disabled = true;
+    btn.textContent = "Changing...";
+    try {
+      // Confirm the current password first, so a stranger at an unlocked
+      // computer can't change it.
+      const { error: checkErr } = await sb.auth.signInWithPassword({
+        email: auth.currentUser.email,
+        password: data.get("current")
+      });
+      if (checkErr) throw new Error("Your current password is incorrect.");
+
+      const { error: updErr } = await sb.auth.updateUser({ password: data.get("next") });
+      if (updErr) throw updErr;
+
+      form.reset();
+      okBox.style.display = "block";
+    } catch (err) {
+      showErr(err.message || "Couldn't change the password.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Change Password";
+    }
+  });
 
   document.getElementById("settings-form").addEventListener("submit", async (e) => {
     e.preventDefault();
