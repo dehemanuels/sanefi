@@ -1,8 +1,8 @@
-const CACHE = "sanefi-v2";
+const CACHE = "sanefi-v3";
 const SHELL = [
   "index.html", "login.html", "signup.html", "portal.html", "dashboard.html",
   "app-style.css", "supabase-config.js", "auth-role.js", "mpesa-parser.js",
-  "notifications.js", "payment-rejection.js", "portal.js", "login.js",
+  "notifications.js", "payment-rejection.js", "bulk-import.js", "portal.js", "login.js",
   "icon-192.png", "icon-512.png"
 ];
 

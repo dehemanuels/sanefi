@@ -50,7 +50,8 @@ db.rpc("public_directory").then(({ data, error }) => {
       landlordId: u.landlordId,
       landlordName: landlordsById[u.landlordId] || "Unknown",
       occupancy: u.occupancy || "vacant",
-      claimed: !!u.claimed
+      claimed: !!u.claimed,
+      claimable: !!u.claimable
     };
   });
 
@@ -134,7 +135,7 @@ function selectItem(item) {
   // tenant's signup (pending or approved), even before staff have had a
   // chance to flip that unit's occupancy field. See the comment on the
   // Promise.all(...) load above for why both checks are needed.
-  const availableUnits = matchingUnits.filter((u) => u.occupancy !== "occupied" && !u.claimed);
+  const availableUnits = matchingUnits.filter((u) => u.claimable);
 
   if (matchingUnits.length === 0) {
     unitSelect.innerHTML = `<option value="">No units listed here yet</option>`;
@@ -190,7 +191,7 @@ form.addEventListener("submit", async (e) => {
   }
 
   const selectedUnit = allUnits.find((u) => u.id === unitSelect.value);
-  if (unitSelect.value && selectedUnit && (selectedUnit.occupancy === "occupied" || selectedUnit.claimed)) {
+  if (unitSelect.value && selectedUnit && !selectedUnit.claimable) {
     // Defends against the unit being claimed by someone else in the
     // (short) window between this page loading and this form being
     // submitted — the dropdown filter above handles the normal case,
